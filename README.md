@@ -12,8 +12,8 @@ The code measures how often five fold-level tests (paired t, Wilcoxon, sign, cor
 | `scripts/00_build_cybench_season_features.py` | 3.1: season-level CY-Bench feature table (run once; needs the 6.2 GB Zenodo download) |
 | `scripts/01_sim_test_calibration.py` | 3.4, 4.1–4.2: false alarms and power of the five fold-level tests (Table 1, Figure 2) |
 | `scripts/02_sim_region_test.py` | 3.3, 4.5: region-level paired tests compared with fold-level tests (Table 3) |
-| `scripts/03_sim_calibration_sensitivity.py` | 3.5, 4.4: sensitivity with 100 or 1,000 regions, 10-fold CV, Random Forest, wheat and country-blocked folds (Table 2, Figure 3) |
-| `scripts/04_size_adjusted_power_and_variance.py` | 3.5, 4.3: size-adjusted power and the variance check (Supplementary Tables S2–S3) |
+| `scripts/03_sim_calibration_sensitivity.py` | 3.5, 4.4: sensitivity with 100 or 1,000 regions, 10-fold CV, Random Forest, wheat and country-blocked folds, plus the hard null and the region-level effect (Table 2, Figure 3) |
+| `scripts/04_size_adjusted_power_and_variance.py` | 3.2, 4.3: size-adjusted power, the variance check and the implied correlation of fold differences (Supplementary Tables S2–S3) |
 | `scripts/05_real_example.py` | 3.6, 4.6: real-data example on CY-Bench maize (Table 4) |
 | `scripts/06_summaries_and_figures.py` | Summary tables (Tables 1–3, Supplementary Tables S1 and S4) and Figures 1–3 |
 | `scripts/run_all.sh` | All runs in order, with the replicate counts used |
@@ -35,7 +35,7 @@ bash scripts/run_all.sh
 
 Each simulation script appends one row per replicate to a CSV under `outputs/` and skips replicates already saved, so an interrupted run resumes. Script 06 writes the summary tables and figures to `outputs/summary/`.
 
-All models are XGBoost with 100 trees, maximum depth 4 and learning rate 0.1 (Random Forest in one sensitivity setting). Seeds are derived deterministically from the setting and replicate (CRC32). The replicates reported in Tables 1 and 3 were seeded with Python's per-process randomised string hash, so rerunning scripts 01 and 02 gives statistically equivalent but not identical numbers; scripts 03–05 reproduce the reported numbers.
+All models are XGBoost with 100 trees, maximum depth 4 and learning rate 0.1 (Random Forest in one sensitivity setting). Seeds are derived deterministically from the setting and replicate (CRC32), so the scripts reproduce every reported number exactly.
 
 Tested versions: Python 3.13, scikit-learn 1.9.1, XGBoost 3.4.1, SciPy 1.18.1, statsmodels 0.15.0, pandas 3.0.5.
 
