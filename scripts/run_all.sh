@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# All runs of the paper, in order, with the replicate counts used. Run from the repository root after the
+# CY-Bench feature table (scripts/00_build_cybench_season_features.py) and, for the farm-record cells,
+# the cleaned farm records (scripts/00_clean_kaggle_data.py) exist.
+# Every script appends per-replicate rows and skips replicates already saved, so an interrupted run resumes.
+# Results go to outputs/. The full set takes many hours on a laptop.
+set -e
+
+# Table 1, Figure 2: five fold-level tests (2,700 replicates)
+python scripts/01_sim_test_calibration.py K_null 400
+for b in 0.01 0.02 0.03; do python scripts/01_sim_test_calibration.py K_power 250 $b; done
+python scripts/01_sim_test_calibration.py C_null_r 250
+python scripts/01_sim_test_calibration.py C_null_b 400
+for b in 0.10 0.13 0.16; do python scripts/01_sim_test_calibration.py C_power_b 250 $b; done
+python scripts/01_sim_test_calibration.py C_label 150
+
+# Table 3: region-level paired test
+python scripts/02_sim_region_test.py null 200
+for b in 0.10 0.13; do python scripts/02_sim_region_test.py power 100 $b; done
+python scripts/02_sim_region_test.py label 100
+
+# Table 2, Figure 3: sensitivity in six further settings
+for v in reg100 reg1000 k10 rf wheat country; do
+  python scripts/03_sim_calibration_sensitivity.py $v null 200
+  python scripts/03_sim_calibration_sensitivity.py $v power 150
+done
+python scripts/03_sim_calibration_sensitivity.py country label 150
+
+# Supplementary Tables S2-S3: size-adjusted power and variance check
+python scripts/04_size_adjusted_power_and_variance.py
+
+# Table 4: real-data example
+python scripts/05_real_example.py
+
+# Summary tables and Figures 1-3
+python scripts/06_summaries_and_figures.py
