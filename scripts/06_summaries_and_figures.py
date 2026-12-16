@@ -10,6 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, Rectangle
 from statsmodels.stats.proportion import proportion_confint
+from scipy import stats
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from figstyle import apply_figure_style, panel_letter, set_frame
 
@@ -40,23 +41,28 @@ S = pd.DataFrame(rows); S.to_csv("summary/sim_summary.csv", index=False)
 
 # ---------------- Table 2: region-level vs fold-level tests
 G = pd.concat([pd.read_csv(f, keep_default_na=False) for f in sorted(glob.glob("gsim/gsim_*.csv"))], ignore_index=True)
+G["variant"] = G["variant"].replace("", np.nan).fillna("base") if "variant" in G else "base"
+for col in ["beta", "mean_diff", "p_naive_t", "p_sign", "p_corrected_t", "p_perm", "p_gt", "p_gwil", "mean_region_gain", "sd_diff", "n_diff", "p_perm_group", "mean_group_gain"]:
+    if col in G: G[col] = pd.to_numeric(G[col], errors="coerce")
 GT = [("p_naive_t", "Fold paired t", "mean_diff"), ("p_sign", "Fold sign test", "mean_diff"),
       ("p_corrected_t", "Fold corrected t", "mean_diff"), ("p_perm", "NEW region sign-flip", "mean_region_gain"),
-      ("p_gt", "NEW region t", "mean_region_gain"), ("p_gwil", "NEW region Wilcoxon", "mean_region_gain")]
+      ("p_gt", "NEW region t", "mean_region_gain"), ("p_gwil", "NEW region Wilcoxon", "mean_region_gain"),
+      ("p_perm_group", "NEW country sign-flip", "mean_group_gain")]
 rows = []
-for (cell, beta), g in G.groupby(["cell", "beta"]):
+for (var, cell, beta), g in G.groupby(["variant", "cell", "beta"]):
     for t, lab, d in GT:
+        if t not in g or g[t].isna().all(): continue
         if cell in ("null", "hardnull"): k = int((g[t] < 0.05).sum()); what = "false alarm"
         else: k = int(((g[t] < 0.05) & (g[d] > 0)).sum()); what = "says B better"
         lo, hi = wilson(k, len(g))
-        rows.append(dict(cell=cell, beta=beta, test=lab, outcome=what, n=len(g), rate=round(k / len(g), 3), lo=round(lo, 3), hi=round(hi, 3)))
+        rows.append(dict(variant=var, cell=cell, beta=beta, test=lab, outcome=what, n=len(g), rate=round(k / len(g), 3), lo=round(lo, 3), hi=round(hi, 3)))
 pd.DataFrame(rows).to_csv("summary/gsim_summary.csv", index=False)
 # region-level sign-flip test at lower significance levels (Section 5.3)
 ra = []
-for (cell, beta), g in G.groupby(["cell", "beta"]):
+for (var, cell, beta), g in G.groupby(["variant", "cell", "beta"]):
     for al in (0.05, 0.04, 0.03, 0.025):
         k = int(((g.p_perm < al) if cell in ("null", "hardnull") else ((g.p_perm < al) & (g.mean_region_gain > 0))).sum())
-        ra.append(dict(cell=cell, beta=beta, alpha=al, n=len(g), rate=k / len(g)))
+        ra.append(dict(variant=var, cell=cell, beta=beta, alpha=al, n=len(g), rate=k / len(g)))
 pd.DataFrame(ra).to_csv("summary/region_test_alpha.csv", index=False)
 
 # ---------------- Figure 2: calibration of fold-level tests
@@ -194,5 +200,40 @@ def make_fig3(path="Figure_3_sensitivity.png"):
     for a, lt in zip(axs, "abc"): panel_letter(a, lt, dx=-0.58 if lt == "a" else -0.08)
     fig.subplots_adjust(left=0.19, right=0.99, top=0.9, bottom=0.27); fig.savefig(os.path.join("summary", path)); return fig
 
-for f in (make_fig1, make_fig3): plt.close(f())
+# ---------------- Figure 4: false alarms as the compared models become more different (hard null of increasing strength)
+def hard_gradient():
+    H = G[(G.variant == "base") & ((G.cell == "null") | (G.cell == "hardnull"))].copy()
+    H["strength"] = np.where(H.cell == "null", 0.0, H.beta)
+    # fold SD: recorded directly where available, else recovered from the naive t-test p-value
+    rec = H.mean_diff.abs() * np.sqrt(10) / stats.t.isf(H.p_naive_t.clip(upper=0.999) / 2, 9)
+    H["sd"] = H["sd_diff"].where(H["sd_diff"].notna(), rec) if "sd_diff" in H else rec
+    rows = []
+    for b, g in H.groupby("strength"):
+        tn = g.mean_diff.var(ddof=1) / (g.sd ** 2 / 10).mean(); q = (tn - 1) / 10
+        row = dict(strength=b, n=len(g), true_to_naive=tn, implied_rho=q / (1 + q))
+        for t, lab in [("p_naive_t", "Fold paired t"), ("p_sign", "Fold sign test"), ("p_corrected_t", "Fold corrected t"), ("p_perm", "Region sign-flip")]:
+            k = int((g[t] < 0.05).sum()); lo, hi = wilson(k, len(g)); row.update({lab: k / len(g), lab + " lo": lo, lab + " hi": hi})
+        rows.append(row)
+    R = pd.DataFrame(rows); R.to_csv("summary/hardnull_gradient.csv", index=False); return R
+
+def make_fig4(path="Figure_4_hard_null.png"):
+    R = hard_gradient()
+    apply_figure_style(sizes=(9, 8, 7))
+    fig, axs = plt.subplots(1, 2, figsize=(7.2, 3.2), gridspec_kw=dict(width_ratios=[1.3, 1], wspace=0.35))
+    sty = {"Fold paired t": ("#C44E52", "o"), "Fold sign test": ("#8C8C8C", "^"), "Fold corrected t": ("#1F4E89", "D"), "Region sign-flip": ("#6A3D9A", "s")}
+    for lab, (col, mk) in sty.items():
+        axs[0].errorbar(R.strength, 100 * R[lab], yerr=[100 * (R[lab] - R[lab + " lo"]).clip(lower=0), 100 * (R[lab + " hi"] - R[lab]).clip(lower=0)],
+                        fmt="-" + mk, color=col, ms=4, lw=1, capsize=0, label=lab.replace("Fold ", "Fold: ").replace("Region sign-flip", "Region: sign-flip"))
+    axs[0].axhline(5, color="#555555", lw=0.7, ls="--"); axs[0].set_ylim(bottom=-0.5)
+    axs[0].set_xlabel("Effect of each model's own predictor (β)"); axs[0].set_ylabel("False alarms (%)"); axs[0].set_title("Equally good models")
+    axs[0].set_xticks(R.strength)
+    fig.legend(*axs[0].get_legend_handles_labels(), loc="lower center", ncol=4, frameon=False, bbox_to_anchor=(0.5, -0.02), handletextpad=0.3, columnspacing=1.2)
+    axs[1].plot(R.strength, R.implied_rho, "-o", color="#222222", ms=4, lw=1, label="implied by the data")
+    axs[1].axhline(0.20, color="#1F4E89", lw=1, ls="--"); axs[1].text(R.strength.max(), 0.205, "assumed by the corrected t-test", ha="right", va="bottom", fontsize=7, color="#1F4E89")
+    axs[1].set_ylim(-0.02, 0.24); axs[1].set_xticks(R.strength); axs[1].set_xlabel("Effect of each model's own predictor (β)")
+    axs[1].set_ylabel("Correlation of fold differences"); axs[1].set_title("Implied correlation")
+    for a, lt in zip(axs, "ab"): panel_letter(a, lt, dx=-0.2)
+    fig.subplots_adjust(bottom=0.27); fig.savefig(os.path.join("summary", path)); return fig
+
+for f in (make_fig1, make_fig3, make_fig4): plt.close(f())
 print("summaries and figures written to", os.path.join(D0, "summary"))

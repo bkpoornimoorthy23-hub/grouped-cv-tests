@@ -20,6 +20,15 @@ for b in 0.10 0.13; do python scripts/02_sim_region_test.py power 100 $b; done
 python scripts/02_sim_region_test.py label 100
 python scripts/02_sim_region_test.py hardnull 600 0.13
 python scripts/02_sim_region_test.py spatial 150 0.13
+# Hard null of increasing strength (Figure 4)
+for b in 0.05 0.25; do python scripts/02_sim_region_test.py hardnull 300 $b; done
+# Region-level test in the sensitivity settings (Table 3)
+for v in reg100 reg1000 k10 wheat country; do
+  VARIANT=$v python scripts/02_sim_region_test.py null 300
+  VARIANT=$v python scripts/02_sim_region_test.py power 150 0.13
+done
+VARIANT=rf python scripts/02_sim_region_test.py null 200        # Random Forest is slow: fewer replicates
+VARIANT=rf python scripts/02_sim_region_test.py power 100 0.13
 
 # Table 2, Figure 3: sensitivity in six further settings
 for v in reg100 reg1000 k10 rf wheat country; do
