@@ -8,7 +8,8 @@ For each replicate (CY-Bench maize, 400 random regions, up to 3,000 region-years
         perm  : sign-flip permutation test of mean(d_g) = 0 (4,999 flips, two-sided)
         gt    : one-sample t-test of d_g
         gwil  : Wilcoxon signed-rank test of d_g
-Cells: null (base+noise1 vs base+noise2), power (planted effect BETA * sd(yield) * x), label (region code, no transferable info).
+Cells: null (base+noise1 vs base+noise2), power (planted effect BETA * sd(yield) * x), label (region code, no transferable info),
+hardnull (A gets x1, B gets x2, yield += BETA * sd(yield) * (x1 + x2)), spatial (B gets a predictor constant within each region).
 Usage: python scripts/02_sim_region_test.py CELL REPS [BETA]   -> appends to gsim_<cell>[_<beta>].csv, resumable.
 """
 import os, sys, time, zlib, numpy as np, pandas as pd
@@ -29,7 +30,7 @@ WS = ["tavg_mean", "tmax_mean", "tmax_days_gt30", "prec_total", "rad_mean", "cwb
       "ssm_mean", "rsm_mean", "awc", "bulk_density", "drainage_class", "year"]
 REGS = cb.adm_id.unique()
 
-def model(): return XGBRegressor(n_estimators=100, max_depth=4, learning_rate=0.1, n_jobs=2, verbosity=0)
+def model(): return XGBRegressor(n_estimators=100, max_depth=4, learning_rate=0.1, n_jobs=1, verbosity=0)
 def r2(y, p): return 1 - ((y - p) ** 2).sum() / ((y - y.mean()) ** 2).sum()
 
 def run(XA, XB, y, g, seed):
@@ -67,6 +68,11 @@ for rep in range(REPS):
         x = rng.normal(size=n); y = y + BETA * y.std() * x; XA, XB = X.assign(v=rng.normal(size=n)), X.assign(v=x)
     elif CELL == "label":
         code = pd.Series(rng.uniform(size=len(regs)), index=regs); XA, XB = X.assign(v=rng.normal(size=n)), X.assign(v=c.adm_id.map(code).values)
+    elif CELL == "hardnull":   # two different real predictors of equal effect: models differ, expected skill equal
+        x1, x2 = rng.normal(size=n), rng.normal(size=n); y = y + BETA * y.std() * (x1 + x2); XA, XB = X.assign(v=x1), X.assign(v=x2)
+    elif CELL == "spatial":    # a real predictor that is constant within each region
+        xr = pd.Series(rng.normal(size=len(regs)), index=regs); x = c.adm_id.map(xr).values; y = y + BETA * y.std() * x
+        XA, XB = X.assign(v=rng.normal(size=n)), X.assign(v=x)
     r = run(XA, XB, y, g, rep)
     pd.DataFrame([dict(rep=rep, cell=CELL, beta=BETA, **r)]).to_csv(OUT, mode="a", header=not os.path.exists(OUT), index=False)
     nd += 1

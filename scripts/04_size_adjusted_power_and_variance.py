@@ -27,5 +27,7 @@ for cell in ["K_null", "C_null_r", "C_null_b"]:
     s = np.abs(g.mean_diff) * np.sqrt(10) / stats.t.isf(g.p_naive_t / 2, 9); tv = D[D.cell == cell].mean_diff.var(ddof=1)
     vr.append(dict(cell=cell, n=len(g), true_var_mean_diff=tv, naive_est=np.mean(s ** 2 / 10), corrected_est=np.mean(s ** 2 * 0.35),
                    ratio_true_to_naive=tv / np.mean(s ** 2 / 10), ratio_true_to_corrected=tv / np.mean(s ** 2 * 0.35)))
-pd.DataFrame(vr).to_csv(os.path.join(OUT, "variance_check.csv"), index=False)
+VR = pd.DataFrame(vr); q = (VR.ratio_true_to_naive - 1) / 10
+VR["implied_rho"] = q / (1 + q)   # correlation of fold differences implied by true/naive = 1 + 10 rho / (1 - rho); the correction assumes 0.2
+VR.to_csv(os.path.join(OUT, "variance_check.csv"), index=False)
 print("written to", OUT)

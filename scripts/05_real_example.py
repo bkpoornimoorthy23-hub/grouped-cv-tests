@@ -1,7 +1,8 @@
 """Worked example on real data: does the verdict on a model comparison depend on the folds and the test?
 
 CY-Bench maize, the 800 randomly chosen regions of the real-data application (numpy seed 2027), all years.
-Base model A: country indicators + 12 weather and soil variables + year. Two comparisons:
+Base model A: country indicators + 12 weather and soil variables + year (without the country indicators under
+country-blocked folds, where a held-out country's indicator is never seen in training). Two comparisons:
   satellite: B = A + five satellite indices (NDVI mean, max, 90th percentile; FPAR mean, max)
   label    : B = A + a fake region label (a random constant per region; no information beyond region identity)
 Each comparison is run with random, region-blocked and country-blocked folds: five-fold CV repeated twice
@@ -35,7 +36,10 @@ def folds(scheme, k, seed):
     return list(GroupKFold(k, shuffle=True, random_state=seed).split(np.arange(n), groups=g))
 
 rows = []
+XA_all, XS_all, XL_all = XA, XS, XL
 for scheme in ["random", "region", "country"]:
+    keep = [col for col in XA_all.columns if not (scheme == "country" and col.startswith("country_"))]
+    XA = XA_all[keep]; XS = XS_all[keep + SAT]; XL = XL_all[keep + ["region_label"]]
     f10 = folds(scheme, 5, 1) + folds(scheme, 5, 2)
     f52 = [folds(scheme, 2, 100 + i) for i in range(5)]
     sA10 = scores(XA, f10); sA52 = [scores(XA, f) for f in f52]

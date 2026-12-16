@@ -46,11 +46,18 @@ GT = [("p_naive_t", "Fold paired t", "mean_diff"), ("p_sign", "Fold sign test", 
 rows = []
 for (cell, beta), g in G.groupby(["cell", "beta"]):
     for t, lab, d in GT:
-        if cell == "null": k = int((g[t] < 0.05).sum()); what = "false alarm"
+        if cell in ("null", "hardnull"): k = int((g[t] < 0.05).sum()); what = "false alarm"
         else: k = int(((g[t] < 0.05) & (g[d] > 0)).sum()); what = "says B better"
         lo, hi = wilson(k, len(g))
         rows.append(dict(cell=cell, beta=beta, test=lab, outcome=what, n=len(g), rate=round(k / len(g), 3), lo=round(lo, 3), hi=round(hi, 3)))
 pd.DataFrame(rows).to_csv("summary/gsim_summary.csv", index=False)
+# region-level sign-flip test at lower significance levels (Section 5.3)
+ra = []
+for (cell, beta), g in G.groupby(["cell", "beta"]):
+    for al in (0.05, 0.04, 0.03, 0.025):
+        k = int(((g.p_perm < al) if cell in ("null", "hardnull") else ((g.p_perm < al) & (g.mean_region_gain > 0))).sum())
+        ra.append(dict(cell=cell, beta=beta, alpha=al, n=len(g), rate=k / len(g)))
+pd.DataFrame(ra).to_csv("summary/region_test_alpha.csv", index=False)
 
 # ---------------- Figure 2: calibration of fold-level tests
 TL = ["Paired t (naive)", "Wilcoxon", "Sign test", "Corrected t", "5×2cv F-test"]
@@ -58,7 +65,7 @@ COL = {"Paired t (naive)": "#C44E52", "Wilcoxon": "#DD8452", "Sign test": "#8C8C
 MK = {"Paired t (naive)": "o", "Wilcoxon": "s", "Sign test": "^", "Corrected t": "D", "5×2cv F-test": "v"}
 apply_figure_style(sizes=(9, 8, 7))
 fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.9), gridspec_kw=dict(width_ratios=[1.25, 1, 1]))
-ax = axs[0]; cells = [("K_null", "Kaggle\nrandom"), ("C_null_r", "CY-Bench\nrandom"), ("C_null_b", "CY-Bench\nblocked")]
+ax = axs[0]; cells = [("K_null", "Farm records\nrandom"), ("C_null_r", "CY-Bench\nrandom"), ("C_null_b", "CY-Bench\nblocked")]
 for j, t in enumerate(TL):
     for i, (c, _) in enumerate(cells):
         r = S[(S.cell == c) & (S.test == t)]
@@ -68,7 +75,7 @@ for j, t in enumerate(TL):
 ax.axhline(5, color="#555555", lw=0.7, ls="--")
 ax.set_xticks(range(3)); ax.set_xticklabels([l for _, l in cells]); ax.set_ylabel("False alarms (%)"); ax.set_title("No real effect")
 ax.set_ylim(bottom=-0.5); ax.margins(x=0.08)
-for ax, cell, lab, xl in [(axs[1], "K_power", "Kaggle, random folds", "Planted effect (β, log yield)"),
+for ax, cell, lab, xl in [(axs[1], "K_power", "Farm records, random folds", "Planted effect (β, log yield)"),
                           (axs[2], "C_power_b", "CY-Bench, region-blocked", "Planted effect (β × SD of yield)")]:
     for t in TL:
         r = S[(S.cell == cell) & (S.test == t)].sort_values("beta")
@@ -91,12 +98,15 @@ if glob.glob("sens/sens_*.csv"):
     for (v, cell), g in Z.groupby(["variant", "cell"]):
         for t, lab in T.items():
             md = g.mean_diff_52 if t == "p_f52" else g.mean_diff
-            k = int(((g[t] < 0.05) if cell == "null" else ((g[t] < 0.05) & (md > 0))).sum()); lo, hi = W(k, len(g))
+            k = int(((g[t] < 0.05) if cell in ("null", "hardnull") else ((g[t] < 0.05) & (md > 0))).sum()); lo, hi = W(k, len(g))
             rows.append(dict(variant=v, cell={"null": "no_effect"}.get(cell, cell), test=lab, n=len(g), rate=k / len(g), lo=lo, hi=hi, mean_gain=g.mean_diff.mean()))
-        if cell == "null":   # true vs estimated variance of the mean fold difference
-            k_ = g.n_diff.iloc[0]; K = k_ // 2; ratio = 1 / (K - 1)
-            rows.append(dict(variant=v, cell="var_check", test="true/naive", n=len(g), rate=g.mean_diff.var(ddof=1) / (g.sd_diff ** 2 / k_).mean()))
-            rows.append(dict(variant=v, cell="var_check", test="true/corrected", n=len(g), rate=g.mean_diff.var(ddof=1) / (g.sd_diff ** 2 * (1 / k_ + ratio)).mean()))
+        if cell in ("null", "hardnull"):   # true vs estimated variance of the mean fold difference
+            k_ = g.n_diff.iloc[0]; K = k_ // 2; ratio = 1 / (K - 1); vc = "var_check" if cell == "null" else "var_check_hardnull"
+            tn = g.mean_diff.var(ddof=1) / (g.sd_diff ** 2 / k_).mean()
+            rows.append(dict(variant=v, cell=vc, test="true/naive", n=len(g), rate=tn))
+            rows.append(dict(variant=v, cell=vc, test="true/corrected", n=len(g), rate=g.mean_diff.var(ddof=1) / (g.sd_diff ** 2 * (1 / k_ + ratio)).mean()))
+            # implied correlation of the fold differences: true/naive = 1 + k rho / (1 - rho)
+            q = (tn - 1) / k_; rows.append(dict(variant=v, cell=vc, test="implied rho", n=len(g), rate=q / (1 + q)))
     pd.DataFrame(rows).to_csv("summary/sens_summary.csv", index=False)
 
 # ---------------- Figures 1 and 3
@@ -126,7 +136,7 @@ def make_fig1(path="Figure_1_design.png"):
         ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.3,rounding_size=0.8", fc=fc, ec="#333333", lw=0.7))
         ax.text(x + w / 2, y + h - 0.6, head, ha="center", va="top", fontsize=7, fontweight="bold")
         ax.text(x + w / 2, y + 0.8, txt, ha="center", va="bottom", fontsize=7, linespacing=1.25)
-    box(0.5, 0.6, 31, 17, "Three situations (model B vs A)", "no effect: each model gets its own\nnoise column; real effect: B gets a\nplanted predictor; region label: B gets\na random code per region", "#EEEEEE")
+    box(0.5, 0.6, 31, 17, "Situations (model B vs A)", "no effect / hard null: A and B equally\ngood; real effect: B gets a planted\npredictor (record- or region-level);\nregion label: B gets a random code", "#EEEEEE")
     box(34.5, 0.6, 31, 17, "Five fold-level tests", "paired t, Wilcoxon, sign and\ncorrected t on 10 fold differences;\n5×2cv F-test; region-level\nsign-flip test", "#DCE9F5")
     box(68.5, 0.6, 31, 17, "Reported", "false alarms, power, size-adjusted\npower and true vs estimated\nvariance, in seven settings and\na real-data example", "#E3F1E0")
     for x0 in (31.7, 65.7): ax.annotate("", xy=(x0 + 2.6, 9.1), xytext=(x0, 9.1), arrowprops=dict(arrowstyle="-|>", lw=0.9, color="#444444"))
@@ -137,8 +147,9 @@ def sens_tables():
     VR = pd.read_csv("summary/variance_check.csv").set_index("cell")
     S = pd.read_csv("summary/sens_summary.csv")
     SET = [("base", "Baseline (400 regions)"), ("reg100", "100 regions"), ("reg1000", "1,000 regions"), ("k10", "10-fold CV"),
-           ("rf", "Random Forest"), ("wheat", "Wheat"), ("country", "Country-blocked")]
-    SET = [s for s in SET if s[0] == "base" or (S.variant == s[0]).any()]
+           ("rf", "Random Forest"), ("wheat", "Wheat"), ("country", "Country-blocked"), ("hard", "Hard null"), ("spatial", "Region-level effect")]
+    have = lambda v: (S.variant == v).any() if v not in ("hard", "spatial") else ((S.variant == "base") & (S.cell == {"hard": "hardnull", "spatial": "spatial"}[v])).any()
+    SET = [s for s in SET if s[0] == "base" or have(s[0])]
     rows = []
     for v, nm in SET:
         for lab, t1lab, col, mk in TESTS:
@@ -146,33 +157,38 @@ def sens_tables():
                 g0 = T1[(T1.cell == "C_null_b") & (T1.test == t1lab)].iloc[0]; g1 = T1[(T1.cell == "C_power_b") & (T1.test == t1lab) & (T1.beta.astype(float).round(2) == 0.13)].iloc[0]
                 rows.append(dict(setting=nm, test=lab, null=float(g0.rate), null_lo=float(g0.lo), null_hi=float(g0.hi), power=float(g1.rate)))
             else:
-                g0 = S[(S.variant == v) & (S.cell == "no_effect") & (S.test == lab)]; g1 = S[(S.variant == v) & (S.cell == "power") & (S.test == lab)]
+                vv, c0, c1 = {"hard": ("base", "hardnull", "none"), "spatial": ("base", "none", "spatial")}.get(v, (v, "no_effect", "power"))
+                g0 = S[(S.variant == vv) & (S.cell == c0) & (S.test == lab)]; g1 = S[(S.variant == vv) & (S.cell == c1) & (S.test == lab)]
                 rows.append(dict(setting=nm, test=lab, null=float(g0.rate.iloc[0]) if len(g0) else np.nan, null_lo=float(g0.lo.iloc[0]) if len(g0) else np.nan,
                                  null_hi=float(g0.hi.iloc[0]) if len(g0) else np.nan, power=float(g1.rate.iloc[0]) if len(g1) else np.nan))
     vr = []
     for v, nm in SET:
         if v == "base": vr.append(dict(setting=nm, naive=VR.loc["C_null_b", "ratio_true_to_naive"], corrected=VR.loc["C_null_b", "ratio_true_to_corrected"]))
         else:
-            q = S[(S.variant == v) & (S.cell == "var_check")]
+            q = S[(S.variant == "base") & (S.cell == "var_check_hardnull")] if v == "hard" else S[(S.variant == v) & (S.cell == "var_check")]
             vr.append(dict(setting=nm, naive=float(q[q.test == "true/naive"].rate.iloc[0]) if len(q) else np.nan, corrected=float(q[q.test == "true/corrected"].rate.iloc[0]) if len(q) else np.nan))
     return pd.DataFrame(rows), pd.DataFrame(vr), [s[1] for s in SET]
 
 def make_fig3(path="Figure_3_sensitivity.png"):
     R, V, names = sens_tables(); yy = np.arange(len(names))[::-1]
     apply_figure_style(sizes=(9, 8, 7))
-    fig, axs = plt.subplots(1, 3, figsize=(7.2, 3.4), sharey=True, gridspec_kw=dict(width_ratios=[1.15, 1.15, 0.9], wspace=0.12))
+    fig, axs = plt.subplots(1, 3, figsize=(7.2, 3.9), sharey=True, gridspec_kw=dict(width_ratios=[1.15, 1.15, 0.9], wspace=0.12))
     off = np.linspace(-0.28, 0.28, len(TESTS))
     for k, (lab, _, col, mk) in enumerate(TESTS):
         r = R[R.test == lab].set_index("setting").loc[names]
         axs[0].errorbar(100 * r["null"], yy + off[k], xerr=[np.clip(100 * (r["null"] - r.null_lo), 0, None), np.clip(100 * (r.null_hi - r["null"]), 0, None)],
                         fmt=mk, color=col, ms=3.5, lw=0.7, capsize=0, label=lab if lab != "5x2cv F" else "5×2cv F")
         axs[1].plot(100 * r["power"], yy + off[k], mk, color=col, ms=3.5)
-    axs[0].axvline(5, color="#555555", lw=0.7, ls="--"); axs[0].set_xlabel("False alarms, no effect (%)"); axs[0].set_title("Calibration")
+    axs[0].axvline(5, color="#555555", lw=0.7, ls="--"); axs[0].set_xlabel("False alarms (%)"); axs[0].set_title("Calibration")
     axs[1].set_xlabel("Real effects detected, β = 0.13 (%)"); axs[1].set_title("Power"); axs[1].set_xlim(0, 103)
     v = V.set_index("setting").loc[names]
-    axs[2].plot(v.naive, yy, "o", color="#C44E52", ms=4, label="true / naive"); axs[2].plot(v.corrected, yy, "D", color="#1F4E89", ms=4, label="true / corrected")
-    axs[2].axvline(1, color="#555555", lw=0.7, ls="--"); axs[2].set_xlabel("True / estimated variance"); axs[2].set_title("Variance estimate"); axs[2].set_xlim(0, 1.45)
+    axs[2].plot(v.naive, yy, "o", mfc="white", mec="#222222", mew=1.0, ms=4.5, ls="none", label="true / naive")
+    axs[2].plot(v.corrected, yy, "s", mfc="white", mec="#777777", mew=1.0, ms=4.5, ls="none", label="true / corrected")
+    axs[2].axvline(1, color="#555555", lw=0.7, ls="--"); axs[2].set_xlabel("True / estimated variance"); axs[2].set_title("Variance estimate"); axs[2].set_xlim(0, max(1.45, 1.1 * np.nanmax(v.naive.to_numpy(float))))
     axs[0].set_yticks(yy); axs[0].set_yticklabels(names); axs[0].set_ylim(-0.6, len(names) - 0.4)
+    extra = [i for i, nm in enumerate(names) if nm in ("Hard null", "Region-level effect")]
+    if extra:   # separate the baseline's extra situations from the settings
+        for a in axs: a.axhline(yy[extra[0]] + 0.5, color="#BBBBBB", lw=0.6)
     h, l = axs[0].get_legend_handles_labels(); h2, l2 = axs[2].get_legend_handles_labels()
     fig.legend(h + h2, l + l2, loc="lower center", ncol=7, frameon=False, bbox_to_anchor=(0.56, -0.01), handletextpad=0.2, columnspacing=0.9, fontsize=7)
     for a, lt in zip(axs, "abc"): panel_letter(a, lt, dx=-0.58 if lt == "a" else -0.08)

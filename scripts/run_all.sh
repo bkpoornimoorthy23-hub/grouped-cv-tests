@@ -15,9 +15,11 @@ for b in 0.10 0.13 0.16; do python scripts/01_sim_test_calibration.py C_power_b 
 python scripts/01_sim_test_calibration.py C_label 150
 
 # Table 3: region-level paired test
-python scripts/02_sim_region_test.py null 200
+python scripts/02_sim_region_test.py null 600
 for b in 0.10 0.13; do python scripts/02_sim_region_test.py power 100 $b; done
 python scripts/02_sim_region_test.py label 100
+python scripts/02_sim_region_test.py hardnull 600 0.13
+python scripts/02_sim_region_test.py spatial 150 0.13
 
 # Table 2, Figure 3: sensitivity in six further settings
 for v in reg100 reg1000 k10 rf wheat country; do
@@ -25,6 +27,9 @@ for v in reg100 reg1000 k10 rf wheat country; do
   python scripts/03_sim_calibration_sensitivity.py $v power 150
 done
 python scripts/03_sim_calibration_sensitivity.py country label 150
+# Hard null and region-level effect at the baseline
+python scripts/03_sim_calibration_sensitivity.py base hardnull 200
+python scripts/03_sim_calibration_sensitivity.py base spatial 150
 
 # Supplementary Tables S2-S3: size-adjusted power and variance check
 python scripts/04_size_adjusted_power_and_variance.py

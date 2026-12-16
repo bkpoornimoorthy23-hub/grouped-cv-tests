@@ -6,8 +6,13 @@ Variants (baseline: maize, 400 regions, 5-fold CV repeated twice, XGBoost, 3,000
   k10      maize, 400 regions, 10-fold CV repeated twice (corrected t uses n_test/n_train = 1/9)
   rf       maize, 400 regions, Random Forest (100 trees, max depth 12, min leaf 3, max features 0.5)
   wheat    wheat, 400 regions
-  country  maize, 400 regions, folds hold out whole countries (GroupKFold on country)
-CELL may also be 'label': model B receives a random code per region (no information beyond region identity).
+  country  maize, 400 regions, folds hold out whole countries (GroupKFold on country); no country indicators,
+           because a held-out country's indicator is never seen in training
+  base     the baseline itself (used for the 'hardnull' and 'spatial' cells)
+CELL may also be 'label': model B receives a random code per region (no information beyond region identity);
+'hardnull': A and B each receive a different real predictor of equal effect (yield += 0.13 * sd(yield) * (x1 + x2)),
+so the models differ substantially but are equally good in expectation; 'spatial': B receives a predictor that is
+constant within each region (yield += 0.13 * sd(yield) * x_region), a real effect with spatial structure.
 As in sim_test_calibration.py, each replicate draws a new subsample; under 'null' models A and B each receive
 their own independent noise column (exchangeable), under 'power' B receives a planted x with
 yield += 0.13 * sd(yield) * x. Besides the p-values the script saves the mean and SD of the paired fold
@@ -20,7 +25,7 @@ from xgboost import XGBRegressor
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.model_selection import GroupKFold
 
-VAR, CELL, REPS = sys.argv[1], sys.argv[2], int(sys.argv[3]); BETA = 0.13 if CELL == "power" else 0.0
+VAR, CELL, REPS = sys.argv[1], sys.argv[2], int(sys.argv[3]); BETA = 0.13 if CELL in ("power", "hardnull", "spatial") else 0.0
 CROP = "wheat" if VAR == "wheat" else "maize"; NREG = {"reg100": 100, "reg1000": 1000}.get(VAR, 400)
 K = 10 if VAR == "k10" else 5; N = 3000; OUT = f"sens_{VAR}_{CELL}.csv"
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -58,13 +63,17 @@ for rep in range(REPS):
     seed = zlib.crc32(f"{VAR}|{CELL}|{rep}".encode()); rng = np.random.default_rng(seed)
     regs = rng.choice(REGS, NREG, replace=False); c = cb[cb.adm_id.isin(regs)]
     c = c.sample(min(N, len(c)), random_state=seed % 2**31).reset_index(drop=True); n = len(c)
-    X = pd.get_dummies(c[["country"]]).astype(float).join(c[WS]); y = c["yield"].values.copy(); g = (c.country if VAR == "country" else c.adm_id).values
+    X = c[WS].astype(float) if VAR == "country" else pd.get_dummies(c[["country"]]).astype(float).join(c[WS]); y = c["yield"].values.copy(); g = (c.country if VAR == "country" else c.adm_id).values
     f10 = [f for rs in (seed % 10**6, seed % 10**6 + 7919) for f in GroupKFold(n_splits=K, shuffle=True, random_state=rs).split(np.arange(n), groups=g)]
     f52s = [list(GroupKFold(2, shuffle=True, random_state=seed % 10**6 + 31 * i).split(np.arange(n), groups=g)) for i in range(5)]
     vA = rng.normal(size=n)
     if CELL == "null": vB = rng.normal(size=n)
     elif CELL == "label":   # a random code per region: no information beyond region identity
         ur = c.adm_id.unique(); vB = c.adm_id.map(pd.Series(rng.uniform(size=len(ur)), index=ur)).values
+    elif CELL == "hardnull":   # two different real predictors of equal effect: models differ, expected skill equal
+        vB = rng.normal(size=n); y = y + BETA * y.std() * (vA + vB)
+    elif CELL == "spatial":    # a real predictor that is constant within each region
+        ur = c.adm_id.unique(); vB = c.adm_id.map(pd.Series(rng.normal(size=len(ur)), index=ur)).values; y = y + BETA * y.std() * vB
     else: vB = rng.normal(size=n); y = y + BETA * y.std() * vB
     XA, XB = X.assign(v=vA), X.assign(v=vB)
     d = scores(XB, y, f10) - scores(XA, y, f10); r = tests(d, ratio=1 / (K - 1))
