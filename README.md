@@ -11,11 +11,13 @@ The code measures how often five fold-level tests (paired t, Wilcoxon, sign, cor
 | `scripts/00_clean_kaggle_data.py` | 3.1: cleaned simulated farm records (ungrouped reference data) |
 | `scripts/00_build_cybench_season_features.py` | 3.1: season-level CY-Bench feature table (run once; needs the 6.2 GB Zenodo download) |
 | `scripts/01_sim_test_calibration.py` | 3.4, 4.1–4.2: false alarms and power of the five fold-level tests (Table 1, Figure 2) |
-| `scripts/02_sim_region_test.py` | 3.3, 3.5, 4.4–4.5: region-level paired tests compared with fold-level tests (Table 3); hard null of graded strength (Figure 4); with `VARIANT=reg100`, `reg1000`, `k10`, `rf`, `wheat` or `country`, the same comparison in each sensitivity setting (Table 4), and under country-blocked folds also a country-level sign-flip test |
+| `scripts/02_sim_region_test.py` | 3.3, 3.5, 4.4–4.6: region-level paired tests compared with fold-level tests (Table 3); hard null of graded strength (Figure 4); redundant-proxy null (`proxy` cell); with `VARIANT=reg100`, `reg1000`, `k10`, `rf`, `wheat` or `country`, the same comparison in each sensitivity setting (Table 4; under country-blocked folds also a country-level sign-flip test); with `reg2000`, `dense1000`, `dense2000`, `dense4000`, `k10r10`, `r10` or `dense4000r10`, the number of regions and CV repeats, and the repeat-augmented test with ten repeats (Table 5) |
 | `scripts/03_sim_calibration_sensitivity.py` | 3.5, 4.4: sensitivity with 100 or 1,000 regions, 10-fold CV, Random Forest, wheat and country-blocked folds, plus the hard null and the region-level effect (Table 2, Figure 3) |
 | `scripts/04_size_adjusted_power_and_variance.py` | 3.2, 4.3: size-adjusted power, the variance check and the implied correlation of fold differences (Supplementary Tables S2–S3) |
-| `scripts/05_real_example.py` | 3.6, 4.6: real-data example on CY-Bench maize (Table 5) |
-| `scripts/06_summaries_and_figures.py` | Summary tables (Tables 1–4, Supplementary Tables S1, S4 and S5) and Figures 1–4, including `gsim_summary.csv` (region-test experiments by setting), `region_test_alpha.csv` (region test at α = 0.05, 0.04, 0.03 and 0.025) and `hardnull_gradient.csv` (false alarms and implied correlation by hard-null strength) |
+| `scripts/05_real_example.py` | 3.6, 4.7: real-data example on CY-Bench maize, with the fold-level, region-level and country-level tests (Table 6) |
+| `scripts/07_real_example_repeats.py` | 3.6, 4.7: real-data example with five-fold CV repeated ten times and the repeat-augmented test (Table 6, last column) |
+| `scripts/06_summaries_and_figures.py` | Summary tables (Tables 1–5, Supplementary Tables S1 and S3–S6) and Figures 1–4, including `gsim_summary.csv` (region-test experiments by setting), `region_test_alpha.csv` (region-level and repeat-augmented tests at α = 0.05, 0.04, 0.03 and 0.025), `hardnull_gradient.csv` (false alarms and implied correlation by hard-null strength) and `gsim_variance.csv` (implied correlation with bootstrap intervals) |
+| `scripts/08_graphical_abstract.py` | Graphical abstract |
 | `scripts/run_all.sh` | All runs in order, with the replicate counts used |
 | `scripts/config.py`, `scripts/figstyle.py` | Shared paths and figure style |
 
