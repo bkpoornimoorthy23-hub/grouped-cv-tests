@@ -42,17 +42,17 @@ S = pd.DataFrame(rows); S.to_csv("summary/sim_summary.csv", index=False)
 # ---------------- Table 2: region-level vs fold-level tests
 G = pd.concat([pd.read_csv(f, keep_default_na=False) for f in sorted(glob.glob("gsim/gsim_*.csv"))], ignore_index=True)
 G["variant"] = G["variant"].replace("", np.nan).fillna("base") if "variant" in G else "base"
-for col in ["beta", "mean_diff", "p_naive_t", "p_sign", "p_corrected_t", "p_perm", "p_gt", "p_gwil", "mean_region_gain", "sd_diff", "n_diff", "p_perm_group", "mean_group_gain"]:
+for col in ["beta", "mean_diff", "p_naive_t", "p_sign", "p_corrected_t", "p_perm", "p_gt", "p_gwil", "mean_region_gain", "sd_diff", "n_diff", "p_perm_group", "mean_group_gain", "p_aug", "v_data", "v_part", "df_aug"]:
     if col in G: G[col] = pd.to_numeric(G[col], errors="coerce")
 GT = [("p_naive_t", "Fold paired t", "mean_diff"), ("p_sign", "Fold sign test", "mean_diff"),
       ("p_corrected_t", "Fold corrected t", "mean_diff"), ("p_perm", "NEW region sign-flip", "mean_region_gain"),
       ("p_gt", "NEW region t", "mean_region_gain"), ("p_gwil", "NEW region Wilcoxon", "mean_region_gain"),
-      ("p_perm_group", "NEW country sign-flip", "mean_group_gain")]
+      ("p_perm_group", "NEW country sign-flip", "mean_group_gain"), ("p_aug", "NEW repeat-augmented", "mean_region_gain")]
 rows = []
 for (var, cell, beta), g in G.groupby(["variant", "cell", "beta"]):
     for t, lab, d in GT:
         if t not in g or g[t].isna().all(): continue
-        if cell in ("null", "hardnull"): k = int((g[t] < 0.05).sum()); what = "false alarm"
+        if cell in ("null", "hardnull", "proxy"): k = int((g[t] < 0.05).sum()); what = "false alarm"
         else: k = int(((g[t] < 0.05) & (g[d] > 0)).sum()); what = "says B better"
         lo, hi = wilson(k, len(g))
         rows.append(dict(variant=var, cell=cell, beta=beta, test=lab, outcome=what, n=len(g), rate=round(k / len(g), 3), lo=round(lo, 3), hi=round(hi, 3)))
@@ -61,8 +61,11 @@ pd.DataFrame(rows).to_csv("summary/gsim_summary.csv", index=False)
 ra = []
 for (var, cell, beta), g in G.groupby(["variant", "cell", "beta"]):
     for al in (0.05, 0.04, 0.03, 0.025):
-        k = int(((g.p_perm < al) if cell in ("null", "hardnull") else ((g.p_perm < al) & (g.mean_region_gain > 0))).sum())
-        ra.append(dict(variant=var, cell=cell, beta=beta, alpha=al, n=len(g), rate=k / len(g)))
+        k = int(((g.p_perm < al) if cell in ("null", "hardnull", "proxy") else ((g.p_perm < al) & (g.mean_region_gain > 0))).sum())
+        row = dict(variant=var, cell=cell, beta=beta, alpha=al, n=len(g), rate=k / len(g))
+        if "p_aug" in g and g.p_aug.notna().all():
+            row["rate_aug"] = int(((g.p_aug < al) if cell in ("null", "hardnull", "proxy") else ((g.p_aug < al) & (g.mean_region_gain > 0))).sum()) / len(g)
+        ra.append(row)
 pd.DataFrame(ra).to_csv("summary/region_test_alpha.csv", index=False)
 
 # ---------------- Figure 2: calibration of fold-level tests
@@ -104,9 +107,9 @@ if glob.glob("sens/sens_*.csv"):
     for (v, cell), g in Z.groupby(["variant", "cell"]):
         for t, lab in T.items():
             md = g.mean_diff_52 if t == "p_f52" else g.mean_diff
-            k = int(((g[t] < 0.05) if cell in ("null", "hardnull") else ((g[t] < 0.05) & (md > 0))).sum()); lo, hi = W(k, len(g))
+            k = int(((g[t] < 0.05) if cell in ("null", "hardnull", "proxy") else ((g[t] < 0.05) & (md > 0))).sum()); lo, hi = W(k, len(g))
             rows.append(dict(variant=v, cell={"null": "no_effect"}.get(cell, cell), test=lab, n=len(g), rate=k / len(g), lo=lo, hi=hi, mean_gain=g.mean_diff.mean()))
-        if cell in ("null", "hardnull"):   # true vs estimated variance of the mean fold difference
+        if cell in ("null", "hardnull", "proxy"):   # true vs estimated variance of the mean fold difference
             k_ = g.n_diff.iloc[0]; K = k_ // 2; ratio = 1 / (K - 1); vc = "var_check" if cell == "null" else "var_check_hardnull"
             tn = g.mean_diff.var(ddof=1) / (g.sd_diff ** 2 / k_).mean()
             rows.append(dict(variant=v, cell=vc, test="true/naive", n=len(g), rate=tn))
@@ -143,8 +146,8 @@ def make_fig1(path="Figure_1_design.png"):
         ax.text(x + w / 2, y + h - 0.6, head, ha="center", va="top", fontsize=7, fontweight="bold")
         ax.text(x + w / 2, y + 0.8, txt, ha="center", va="bottom", fontsize=7, linespacing=1.25)
     box(0.5, 0.6, 31, 17, "Situations (model B vs A)", "no effect / hard null: A and B equally\ngood; real effect: B gets a planted\npredictor (record- or region-level);\nregion label: B gets a random code", "#EEEEEE")
-    box(34.5, 0.6, 31, 17, "Five fold-level tests", "paired t, Wilcoxon, sign and\ncorrected t on 10 fold differences;\n5×2cv F-test; region-level\nsign-flip test", "#DCE9F5")
-    box(68.5, 0.6, 31, 17, "Reported", "false alarms, power, size-adjusted\npower and true vs estimated\nvariance, in seven settings and\na real-data example", "#E3F1E0")
+    box(34.5, 0.6, 31, 17, "Tests", "fold level: paired t, Wilcoxon,\nsign, corrected t and 5×2cv F;\nunit level: sign-flip and\nrepeat-augmented tests", "#DCE9F5")
+    box(68.5, 0.6, 31, 17, "Reported", "false alarms, power, size-adjusted\npower and true vs estimated\nvariance, across settings and\nin a real-data example", "#E3F1E0")
     for x0 in (31.7, 65.7): ax.annotate("", xy=(x0 + 2.6, 9.1), xytext=(x0, 9.1), arrowprops=dict(arrowstyle="-|>", lw=0.9, color="#444444"))
     fig.savefig(os.path.join("summary", path)); return fig
 
@@ -201,6 +204,32 @@ def make_fig3(path="Figure_3_sensitivity.png"):
     fig.subplots_adjust(left=0.19, right=0.99, top=0.9, bottom=0.27); fig.savefig(os.path.join("summary", path)); return fig
 
 # ---------------- Figure 4: false alarms as the compared models become more different (hard null of increasing strength)
+def implied_rho(md, sd, k, nboot=2000, seed=1):
+    """True/naive variance ratio of the mean fold difference across replicates, the implied correlation, and a
+    percentile bootstrap interval over replicates."""
+    md, v = np.asarray(md, float), np.asarray(sd, float) ** 2 / k
+    def f(i):
+        tn = md[i].var(ddof=1) / v[i].mean(); q = (tn - 1) / k; return tn, q / (1 + q)
+    tn, rh = f(np.arange(len(md)))
+    rng = np.random.default_rng(seed); bs = np.array([f(rng.integers(0, len(md), len(md))) for _ in range(nboot)])
+    return dict(true_to_naive=tn, implied_rho=rh, rho_lo=np.quantile(bs[:, 1], 0.025), rho_hi=np.quantile(bs[:, 1], 0.975),
+                tn_lo=np.quantile(bs[:, 0], 0.025), tn_hi=np.quantile(bs[:, 0], 0.975))
+
+def gsim_variance():
+    """Implied correlation of fold differences in every region-test cell without a real effect (null, hardnull, proxy)."""
+    rows = []
+    for (v, cell, b), g in G[G.cell.isin(["null", "hardnull", "proxy"])].groupby(["variant", "cell", "beta"]):
+        g = g.copy()
+        if "sd_diff" not in g or g.sd_diff.isna().any():   # older runs: SD of the fold differences from the naive t statistic
+            g["n_diff"] = g["n_diff"].fillna(10) if "n_diff" in g else 10
+            tt = stats.t.isf(g.p_naive_t / 2, g.n_diff - 1); g["sd_diff"] = (g.mean_diff.abs() * np.sqrt(g.n_diff) / tt).where(g.sd_diff.isna() if "sd_diff" in g else True, g.get("sd_diff"))
+        k = int(g.n_diff.iloc[0]); K = 10 if v in ("k10", "k10r10") else 5
+        r = implied_rho(g.mean_diff, g.sd_diff, k)
+        r.update(variant=v, cell=cell, beta=b, n=len(g), n_diff=k, true_to_corrected=g.mean_diff.var(ddof=1) / ((1 / k + 1 / (K - 1)) * g.sd_diff ** 2).mean(),
+                 assumed_rho=(1 / (K - 1)) / (1 + 1 / (K - 1)) if v != "k10r10" else float("nan"))
+        rows.append(r)
+    pd.DataFrame(rows).to_csv("summary/gsim_variance.csv", index=False)
+
 def hard_gradient():
     H = G[(G.variant == "base") & ((G.cell == "null") | (G.cell == "hardnull"))].copy()
     H["strength"] = np.where(H.cell == "null", 0.0, H.beta)
@@ -209,8 +238,7 @@ def hard_gradient():
     H["sd"] = H["sd_diff"].where(H["sd_diff"].notna(), rec) if "sd_diff" in H else rec
     rows = []
     for b, g in H.groupby("strength"):
-        tn = g.mean_diff.var(ddof=1) / (g.sd ** 2 / 10).mean(); q = (tn - 1) / 10
-        row = dict(strength=b, n=len(g), true_to_naive=tn, implied_rho=q / (1 + q))
+        row = dict(strength=b, n=len(g)); row.update(implied_rho(g.mean_diff, g.sd, 10))
         for t, lab in [("p_naive_t", "Fold paired t"), ("p_sign", "Fold sign test"), ("p_corrected_t", "Fold corrected t"), ("p_perm", "Region sign-flip")]:
             k = int((g[t] < 0.05).sum()); lo, hi = wilson(k, len(g)); row.update({lab: k / len(g), lab + " lo": lo, lab + " hi": hi})
         rows.append(row)
@@ -228,12 +256,14 @@ def make_fig4(path="Figure_4_hard_null.png"):
     axs[0].set_xlabel("Effect of each model's own predictor (β)"); axs[0].set_ylabel("False alarms (%)"); axs[0].set_title("Equally good models")
     axs[0].set_xticks(R.strength)
     fig.legend(*axs[0].get_legend_handles_labels(), loc="lower center", ncol=4, frameon=False, bbox_to_anchor=(0.5, -0.02), handletextpad=0.3, columnspacing=1.2)
-    axs[1].plot(R.strength, R.implied_rho, "-o", color="#222222", ms=4, lw=1, label="implied by the data")
+    axs[1].errorbar(R.strength, R.implied_rho, yerr=[(R.implied_rho - R.rho_lo).clip(lower=0), (R.rho_hi - R.implied_rho).clip(lower=0)],
+                    fmt="-o", color="#222222", ms=4, lw=1, capsize=0, label="implied by the data")
     axs[1].axhline(0.20, color="#1F4E89", lw=1, ls="--"); axs[1].text(R.strength.max(), 0.205, "assumed by the corrected t-test", ha="right", va="bottom", fontsize=7, color="#1F4E89")
-    axs[1].set_ylim(-0.02, 0.24); axs[1].set_xticks(R.strength); axs[1].set_xlabel("Effect of each model's own predictor (β)")
+    axs[1].set_ylim(-0.02, max(0.24, float(R.rho_hi.max()) + 0.02)); axs[1].set_xticks(R.strength); axs[1].set_xlabel("Effect of each model's own predictor (β)")
     axs[1].set_ylabel("Correlation of fold differences"); axs[1].set_title("Implied correlation")
     for a, lt in zip(axs, "ab"): panel_letter(a, lt, dx=-0.2)
     fig.subplots_adjust(bottom=0.27); fig.savefig(os.path.join("summary", path)); return fig
 
+gsim_variance()
 for f in (make_fig1, make_fig3, make_fig4): plt.close(f())
 print("summaries and figures written to", os.path.join(D0, "summary"))

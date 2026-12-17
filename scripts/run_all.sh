@@ -29,6 +29,17 @@ for v in reg100 reg1000 k10 wheat country; do
 done
 VARIANT=rf python scripts/02_sim_region_test.py null 200        # Random Forest is slow: fewer replicates
 VARIANT=rf python scripts/02_sim_region_test.py power 100 0.13
+python scripts/02_sim_region_test.py proxy 300                   # redundant-proxy null
+# Table 5: number of regions and CV repeats; repeat-augmented test
+VARIANT=reg2000 python scripts/02_sim_region_test.py null 300
+for v in dense1000 dense2000 dense4000; do VARIANT=$v python scripts/02_sim_region_test.py null 300; done
+VARIANT=dense2000 python scripts/02_sim_region_test.py power 150 0.13
+VARIANT=k10r10 python scripts/02_sim_region_test.py null 300     # ten-fold CV repeated ten times
+VARIANT=k10r10 python scripts/02_sim_region_test.py power 100 0.13
+VARIANT=r10 python scripts/02_sim_region_test.py null 300        # five-fold CV repeated ten times
+VARIANT=r10 python scripts/02_sim_region_test.py hardnull 150 0.13
+VARIANT=r10 python scripts/02_sim_region_test.py power 100 0.13
+VARIANT=dense4000r10 python scripts/02_sim_region_test.py null 100
 
 # Table 2, Figure 3: sensitivity in six further settings
 for v in reg100 reg1000 k10 rf wheat country; do
@@ -43,8 +54,10 @@ python scripts/03_sim_calibration_sensitivity.py base spatial 150
 # Supplementary Tables S2-S3: size-adjusted power and variance check
 python scripts/04_size_adjusted_power_and_variance.py
 
-# Table 4: real-data example
+# Table 6: real-data example (two repeats; then ten repeats for the repeat-augmented test)
 python scripts/05_real_example.py
+python scripts/07_real_example_repeats.py
 
-# Summary tables and Figures 1-3
+# Summary tables, Figures 1-4 and the graphical abstract
 python scripts/06_summaries_and_figures.py
+python scripts/08_graphical_abstract.py
